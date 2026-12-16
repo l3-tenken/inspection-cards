@@ -417,6 +417,12 @@ html.keypad-open .toast { bottom: calc(var(--keypad-h, 0px) + 12px); } /* 通知
 .cz-check { width: 1.5rem; height: 1.5rem; accent-color: var(--primary); }
 .cz-actions { display: flex; gap: 8px; justify-content: space-between; }
 .version-line { margin-top: 24px; font-size: 0.8125rem; }
+/* 動作の記録 (調べ用) */
+.log-open { justify-self: start; font-size: 0.8125rem; color: var(--muted); }
+.log-view {
+  margin: 0; padding: 12px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
+  font-size: 0.75rem; line-height: 1.5; white-space: pre-wrap; word-break: break-all; user-select: text; -webkit-user-select: text;
+}
 .update-banner {
   position: fixed; left: 50%; top: calc(var(--topbar-h, 65px) + 8px); transform: translateX(-50%); z-index: 55;
   display: flex; align-items: center; gap: 12px; flex-wrap: wrap; justify-content: center;
