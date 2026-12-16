@@ -1,4 +1,6 @@
 // 入力途中のデータと設定ファイルを IndexedDB に保存する (オフラインでも消えないように)
+import { log } from './log.js';
+
 const DB_NAME = 'inspection-cards';
 const SESSIONS = 'sessions';
 const PROFILES = 'profiles';
@@ -12,8 +14,14 @@ function db() {
       if (!d.objectStoreNames.contains(SESSIONS)) d.createObjectStore(SESSIONS, { keyPath: 'id' });
       if (!d.objectStoreNames.contains(PROFILES)) d.createObjectStore(PROFILES, { keyPath: 'id' });
     };
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
+    req.onsuccess = () => {
+      const d = req.result;
+      // iPad の Safari は裏に回った後などに接続を閉じることがある。閉じられたら次の操作で開き直す
+      d.onclose = () => { log('端末内の保存: 接続が閉じられた'); dbPromise = null; };
+      resolve(d);
+    };
+    req.onerror = () => { log(`端末内の保存: 開けない ${req.error?.name}`); dbPromise = null; reject(req.error); };
+    req.onblocked = () => log('端末内の保存: 開くのを待たされている (blocked)');
   });
   return dbPromise;
 }
@@ -21,11 +29,20 @@ function db() {
 async function tx(store, mode, fn) {
   const d = await db();
   return new Promise((resolve, reject) => {
-    const t = d.transaction(store, mode);
+    let t;
+    try {
+      t = d.transaction(store, mode);
+    } catch (e) {
+      // 閉じた接続を使おうとした (InvalidStateError) など。次の操作で開き直す
+      log(`端末内の保存: 読み書きを始められない ${e.name}`);
+      dbPromise = null;
+      reject(e);
+      return;
+    }
     const req = fn(t.objectStore(store));
     t.oncomplete = () => resolve(req?.result);
-    t.onerror = () => reject(t.error);
-    t.onabort = () => reject(t.error);
+    t.onerror = () => { log(`端末内の保存: 読み書きの失敗 ${t.error?.name}`); reject(t.error); };
+    t.onabort = () => { log(`端末内の保存: 読み書きの中断 ${t.error?.name}`); reject(t.error); };
   });
 }
 

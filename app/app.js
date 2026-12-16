@@ -12,6 +12,7 @@ import { $, el, add, toast } from './dom.js';
 import { createKeypad } from './keypad.js';
 import { initUpdateCheck } from './update.js';
 import { themePicker, showCustomize } from './theme.js';
+import { log, logStep, readLog, clearLog, startLogging } from './log.js';
 
 const main = $('#main');
 const mount = (...children) => { keypad.hide(); main.replaceChildren(); add(main, children); };
@@ -60,15 +61,32 @@ async function showHome() {
   if (S) { keypad.hide(); flushSave(); }
   S = null;
   setHeader('点検カード', [], { home: true });
-  const [sessions, profiles] = await Promise.all([listSessions(), listProfiles()]);
+  const [sessions, profiles] = await logStep('ホーム: 端末内の保存の読み出し',
+    () => Promise.all([listSessions(), listProfiles()]), { quiet: true });
+  // 「開く」を押しても反応しないことがあるので、ファイル選択の前後を記録する (ホームの「動作の記録」で見る)
   const fileInput = el('input', {
     type: 'file',
     accept: '.xlsx,.xlsm,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel.sheet.macroEnabled.12',
-    class: 'hidden', onchange: (e) => e.target.files[0] && openFile(e.target.files[0]),
+    class: 'hidden',
+    onchange: (e) => {
+      const f = e.target.files[0];
+      log(f ? `ファイル選択: 選んだ (${fileInfo(f)})` : 'ファイル選択: 選ばれたファイルがない');
+      if (f) openFile(f);
+    },
+    oncancel: () => log('ファイル選択: 取り消し'),
   });
+  const openClicked = () => {
+    log('「点検表 (Excel) を開く」を押した');
+    try {
+      fileInput.click();
+    } catch (e) {
+      log(`ファイル選択を開けない: ${e.name}: ${e.message}`);
+      throw e;
+    }
+  };
   mount(
     el('section', { class: 'home' },
-      el('button', { class: 'btn primary big', onclick: () => fileInput.click() }, '📂 点検表 (Excel) を開く'),
+      el('button', { class: 'btn primary big', onclick: openClicked }, '📂 点検表 (Excel) を開く'),
       fileInput,
       el('p', { class: 'hint' }, '開いた点検表と入力内容はこの端末内に保存されます。Wi-Fi が無くても入力できます。書き出したファイルを共有フォルダなどに保存するときは、Wi-Fi のある場所で行ってください。'),
       sessions.length ? el('h2', {}, '作業中の点検表') : null,
@@ -113,9 +131,59 @@ async function showHome() {
       el('h2', {}, '外観'),
       themePicker(() => showCustomize({ mount, setHeader, toast, onDone: showHome })),
       versionLine,
+      el('button', { class: 'btn ghost log-open', onclick: showLog }, '動作の記録'),
     ),
   );
   checkUpdate();
+}
+
+/** 記録用のファイルの説明 (名前は残さない。拡張子・大きさ・更新日時だけ) */
+function fileInfo(f) {
+  const ext = /\.[^.]+$/.exec(f.name)?.[0] || '拡張子なし';
+  const kb = Math.round(f.size / 1024);
+  const mod = f.lastModified ? new Date(f.lastModified).toLocaleString('ja-JP') : '不明';
+  return `${ext}, ${kb} KB, 種類 ${f.type || '不明'}, 更新 ${mod}`;
+}
+
+// ---------------- 動作の記録 ----------------
+function showLog() {
+  setHeader('動作の記録', [el('button', { class: 'btn ghost', onclick: showHome }, '戻る')]);
+  const lines = readLog();
+  const text = () => lines.join('\n');
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(text());
+      toast('コピーしました', 'ok');
+    } catch (e) {
+      toast(`コピーできませんでした: ${e.message}`, 'error');
+    }
+  };
+  const share = async () => {
+    try {
+      await navigator.share({ text: text() });
+    } catch (e) {
+      if (e.name !== 'AbortError') toast(`共有できませんでした: ${e.message}`, 'error');
+    }
+  };
+  mount(
+    el('section', { class: 'home' },
+      el('p', { class: 'hint' },
+        '「点検表 (Excel) を開く」で反応がないときなどの調べ用です。新しいものが上です (最大 300 件)。',
+        'ファイル名は残しませんが、エラーの文言にシート名などが入ることがあります。'),
+      el('div', { class: 'actions' },
+        el('button', { class: 'btn', onclick: copy }, 'コピー'),
+        navigator.share ? el('button', { class: 'btn', onclick: share }, '共有') : null,
+        el('button', {
+          class: 'btn ghost danger',
+          onclick: () => {
+            if (!confirm('動作の記録を消しますか?')) return;
+            clearLog();
+            showLog();
+          },
+        }, '消去')),
+      el('pre', { class: 'log-view' }, lines.length ? lines.slice().reverse().join('\n') : '(記録はありません)'),
+    ),
+  );
 }
 
 /** 設定ファイルを取り込む。then: 取り込み後の画面 (省略時はホーム) */
@@ -143,10 +211,12 @@ function profileImportButton(then, label = '⚙ 設定ファイルを読み込�
 
 async function openFile(file) {
   try {
-    const bytes = await file.arrayBuffer();
-    const wb = await openWorkbook(bytes);
-    const profiles = (await listProfiles()).filter((p) => profileMatches(p, wb, file.name));
-    showSetup({ fileName: file.name, bytes, wb, profiles });
+    const bytes = await logStep('開く: ファイルの読み取り', () => file.arrayBuffer());
+    const wb = await logStep('開く: Excel の解析', () => openWorkbook(bytes));
+    const all = await logStep('開く: 設定ファイルの読み出し (端末内の保存)', () => listProfiles());
+    const profiles = all.filter((p) => profileMatches(p, wb, file.name));
+    log(`開く: 設定 ${all.length} 件中 ${profiles.length} 件が合う。シート ${wb.sheets.length} 枚`);
+    await logStep('開く: 列の選択の画面', () => showSetup({ fileName: file.name, bytes, wb, profiles }));
   } catch (e) {
     console.error(e);
     toast(`読み込めませんでした: ${e.message}`, 'error');
@@ -937,6 +1007,7 @@ window.addEventListener('resize', updateTopbarH);
 applyTextSize(document.documentElement.dataset.size || '');
 
 // ---------------- 起動 ----------------
+startLogging();
 function updateOnline() {
   $('#net').textContent = navigator.onLine ? '' : 'オフライン';
 }

@@ -18,6 +18,7 @@ iPad の Safari から Excel の点検表 (.xlsx / .xlsm) を読み込み、設�
 | `app/dom.js` | 画面部品のヘルパー (`$` / `el()` / `add` / `toast`) |
 | `app/keypad.js` | アプリ内テンキー (`createKeypad(hooks)`)。確定・移動などは app.js から hooks で受け取る |
 | `app/theme.js` | 外観の切り替え (`applyTheme` / `themePicker`) と、見本を見ながら作るカスタム外観 (`showCustomize`。3 件保存) |
+| `app/log.js` | 動作の記録 (`log` / `logStep` / `startLogging`)。localStorage に最大 300 件、ホームの「動作の記録」で見る・コピー・共有 |
 | `app/update.js` | 最新版の確認とホームの「アプリの版」表示 (`initUpdateCheck`) |
 | `app/formula.js` | 自動計算の行の簡易計算 (`evaluate`。eval を使わない) |
 | `app/xlsx.js` | シート解析 (`loadSheet`、コメント・共有数式も)、カードの共通部分 (`baseCard`)、設定なしのレイアウト推定 (`detectLayout` / `buildCards`)、セル XML の差し替え (`patchSheetXml` / `exportWorkbook`) |
@@ -144,6 +145,13 @@ iPad の Safari から Excel の点検表 (.xlsx / .xlsm) を読み込み、設�
   保存せずに「戻る」と元の外観に戻す。保存先は 3 つ (localStorage `customThemes` = `[{ name, settings, vars }]`、選択は `theme` = `custom-N`)。
   `vars` は計算済みの CSS 変数で、`index.html` が描画前に html の style へ入れる (計算は `themeVars` だけに書く)。
   入力済の緑・範囲外の赤・注意の黄土色は変えられない (カードの地の明るさで明るめ/暗めを選ぶ)。「元にする外観」に用意した外観の値 (`PRESETS`) がある
+- 動作の記録 (v48。利用者の依頼:「点検表 (Excel) を開く」を押しても無反応のときがあり、iPad を再起動して直している。原因を調べたい)。
+  `app/log.js` が localStorage (`activityLog`) に 1 件ごとにすぐ書くので、止まったまま再起動しても残る。ホーム最下部の「動作の記録」で見て、コピー・共有できる。
+  記録するのは、起動・裏に回った/戻った・通信の有無・拾われなかったエラー、「開く」を押した → ファイル選択 (選んだ/取り消し) →
+  読み取り (`arrayBuffer`)・解析・設定の読み出し (IndexedDB)・列の選択の画面の各段の開始と終了 (5 秒・30 秒・2 分で「終わらない」も残す)、
+  IndexedDB の接続が閉じられた・失敗した。点検表のファイル名は残さない (拡張子・大きさ・更新日時だけ)。
+  疑っていること: ネットワークドライブのファイルの取り寄せ (`arrayBuffer`) が終わらない、iPad の Safari で IndexedDB の接続が裏に回った後に使えなくなる
+  (既知の不具合。接続が閉じられたら次の操作で開き直すようにした)。原因が分かったら、ここに追記する
 - 「担当」は日本語入力 (画面キーボード)、選択式はボタン、日付・時間は標準の入力欄のまま
 - ホームの案内は「Wi-Fi が無くても入力できます。書き出したファイルを共有フォルダなどに保存するときは、Wi-Fi のある場所で行ってください。」(v44)。
   以前は「入力・書き出しできます」だったが、利用者の指摘で直した (ファイルを作るのは端末内でできるが、共有フォルダへの保存は通信が要る)
