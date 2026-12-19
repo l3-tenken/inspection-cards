@@ -268,9 +268,11 @@ export function buildProfileCards(sheet, profile, targetCol) {
 
   // 自動計算の行: 式を今回の列に書き、値は入力から計算して表示する。
   // 式は設定の formula ({col} が今回の列) か、前回までの記録で最後に式が入っている列からずらして作る
+  const formulaRowSet = new Set(); // formulaRows に書かれた行 (確認用の表示の参照元にできる行)
   for (const ref of profile.formulaRows || []) {
     const c = resolve(ref, '自動計算の行');
     if (!c) continue;
+    formulaRowSet.add(c.row);
     if (c.locked) {
       // 今回の列に前もって式が入っている: 式はそのまま残し、計算した値だけを書き込む
       // (書き込んだだけでは Excel が計算し直さず、前の値 (「#DIV/0!」など) のまま表示されるため)
@@ -332,6 +334,25 @@ export function buildProfileCards(sheet, profile, targetCol) {
   for (const ref of profile.exclude || []) {
     const c = resolve(ref, '対象外の行');
     if (c) excluded.add(c.row);
+  }
+
+  // 自動計算の確認用の表示: 自動計算の行 (source) の結果を、別の行 (after) の直後にもう 1 枚見せる。
+  // 表示だけで、入力・書き込み・進み具合には含めない (items には入れない)。参照元は formulaRows の行に限る
+  const views = [];
+  for (const v of profile.formulaViews || []) {
+    const src = v.source ? resolve(v.source, '確認用の表示の参照元') : null;
+    if (!src) { if (!v.source) warnings.push('確認用の表示: 参照元 (source) がありません'); continue; }
+    if (!formulaRowSet.has(src.row)) {
+      warnings.push(`確認用の表示: キー ${v.source.no} は自動計算の行 (formulaRows) ではないので表示しません`);
+      continue;
+    }
+    const after = v.after ? resolve(v.after, '確認用の表示の位置') : null;
+    if (!after) { if (!v.after) warnings.push('確認用の表示: 表示位置 (after) がありません'); continue; }
+    if (excluded.has(src.row) || excluded.has(after.row)) {
+      warnings.push(`確認用の表示: キー ${v.source.no} の参照元か表示位置が対象外の行なので表示しません`);
+      continue;
+    }
+    views.push({ source: src.row, after: after.row });
   }
 
   // 条件
@@ -408,6 +429,7 @@ export function buildProfileCards(sheet, profile, targetCol) {
     meta,
     items: ordered.filter((c) => !excluded.has(c.row)),
     conditions,
+    views,
     warnings,
     recordCols,
     prevCol,

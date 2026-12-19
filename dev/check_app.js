@@ -28,7 +28,7 @@ const path = require('path');
     const sheet = await X.loadSheet(wb, wb.sheets.find((s) => s.name === sheetName));
     const r = P.buildProfileCards(sheet, JSON.parse(pj));
     return {
-      warnings: r.warnings, nextCol: X.colName(r.nextCol), targetCol: X.colName(r.targetCol),
+      warnings: r.warnings, views: r.views, nextCol: X.colName(r.nextCol), targetCol: X.colName(r.targetCol),
       items: r.items.map((c) => ({
         row: c.row, type: c.type, options: c.options || null, locked: c.locked, section: c.section, label: c.label,
         compact: !!c.compact, optional: !!c.optional, formula: c.formula || null, keepFormula: !!c.keepFormula,
@@ -41,6 +41,7 @@ const path = require('path');
   const diffs = [];
   const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   if (!eq(js.warnings, py.warnings)) diffs.push(`警告: app=${JSON.stringify(js.warnings)} py=${JSON.stringify(py.warnings)}`);
+  if (!eq(js.views, py.views)) diffs.push(`確認用の表示: app=${JSON.stringify(js.views)} py=${JSON.stringify(py.views)}`);
   if (js.nextCol !== py.nextCol) diffs.push(`新しい記録の列: app=${js.nextCol} py=${py.nextCol}`);
   const pyItems = py.items.filter((c) => !c.excluded);
   if (!eq(js.items.map((c) => c.row), pyItems.map((c) => c.row))) diffs.push('カードの行・順番が違う');
