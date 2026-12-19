@@ -553,6 +553,11 @@ function applyFilter() {
     node.hidden = !show;
   }
   for (const node of main.querySelectorAll('.card.cond')) node.hidden = S.filter !== 'all';
+  // 確認用の表示は、表示位置のカードが見えていて、参照元の行が今の条件で対象のときだけ出す
+  for (const node of main.querySelectorAll('.card.view')) {
+    const anchor = main.querySelector(`.card[data-row="${node._after}"]`);
+    node.hidden = !anchor || anchor.hidden || !applicable(node._card);
+  }
   for (const sec of main.querySelectorAll('.section')) {
     sec.hidden = ![...sec.querySelectorAll('.card')].some((c) => !c.hidden);
   }
@@ -662,10 +667,15 @@ function cardNotes(card) {
     memo ? el('div', { class: 'note prev' }, el('span', { class: 'note-tag' }, memoTag), memo.text) : null);
 }
 
-function renderCard(card) {
+/**
+ * カードを作る。view: 自動計算の確認用の表示 (設定の formulaViews)。同じカードをもう 1 枚見せるだけで、
+ * data-row を付けないので、入力の移動・絞り込み・未入力の数・書き出しの対象にならない
+ */
+function renderCard(card, { view = false, compact = card.compact } = {}) {
   const status = el('div', { class: 'status' });
   const node = el('div', {
-    class: `card ${card.type === 'choice' ? 'is-choice' : ''} ${card.type === 'formula' ? 'is-formula' : ''} ${card.compact ? 'compact' : ''}`, dataset: { row: card.row },
+    class: `card ${card.type === 'choice' ? 'is-choice' : ''} ${card.type === 'formula' ? 'is-formula' : ''} ${compact ? 'compact' : ''} ${view ? 'view' : ''}`,
+    dataset: view ? { viewOf: card.row } : { row: card.row },
   });
   node._card = card;
   const prevBadge = el('span', { class: 'badge prev-badge' }, '前回値');
@@ -704,6 +714,7 @@ function renderCard(card) {
         card.sub && !card.hideSub ? el('span', { class: 'code' }, card.sub) : null,
         card.unit ? el('span', { class: 'code' }, `[${card.unit}]`) : null),
       card.optional ? el('span', { class: 'badge' }, '任意') : null,
+      view ? el('span', { class: 'badge' }, '確認用') : null,
       prevBadge, autoBadge,
       el('div', { class: 'card-ref' }, card.ref),
     ),
@@ -834,6 +845,15 @@ function showCards() {
     for (const cd of selectConds.filter((x) => x.placeBefore === c.row)) push(cd.label, renderConditionCard(cd), true);
     if (c.split) pushSplit(c.section, c, renderCard(c));
     else push(c.section, renderCard(c), false, !!c.compact);
+    // 自動計算の確認用の表示 (設定の formulaViews): 表示位置の行の直後に、参照元のカードをもう 1 枚
+    for (const v of (cards.views || []).filter((x) => x.after === c.row)) {
+      const src = cards.items.find((x) => x.row === v.source);
+      if (!src) continue;
+      const node = renderCard(src, { view: true, compact: c.split ? true : src.compact });
+      node._after = c.row;
+      if (c.split) pushSplit(c.section, c, node);
+      else push(c.section, node, false, !!src.compact);
+    }
   }
   const renderGroupBody = (g) => {
     if (g.split) {

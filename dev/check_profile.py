@@ -492,10 +492,12 @@ def build(sheet, profile, target_col=None):
             if c:
                 c['section'] = g.get('section')
 
+    formula_rows = set()  # formulaRows に書かれた行 (確認用の表示の参照元にできる行)
     for ref in profile.get('formulaRows') or []:
         c = resolve(ref, '自動計算の行')
         if not c:
             continue
+        formula_rows.add(c['row'])
         if c['locked']:
             cur = sheet.get(c['row'], target_col)
             if cur is not None and cur.formula:
@@ -547,6 +549,27 @@ def build(sheet, profile, target_col=None):
         c = resolve(ref, '対象外の行')
         if c:
             excluded.add(c['row'])
+
+    # 自動計算の確認用の表示 (表示だけ。入力・書き込み・進み具合には含めない)。参照元は formulaRows の行に限る
+    views = []
+    for v in profile.get('formulaViews') or []:
+        src = resolve(v['source'], '確認用の表示の参照元') if v.get('source') else None
+        if not src:
+            if not v.get('source'):
+                warnings.append('確認用の表示: 参照元 (source) がありません')
+            continue
+        if src['row'] not in formula_rows:
+            warnings.append(f'確認用の表示: キー {v["source"].get("no")} は自動計算の行 (formulaRows) ではないので表示しません')
+            continue
+        after = resolve(v['after'], '確認用の表示の位置') if v.get('after') else None
+        if not after:
+            if not v.get('after'):
+                warnings.append('確認用の表示: 表示位置 (after) がありません')
+            continue
+        if src['row'] in excluded or after['row'] in excluded:
+            warnings.append(f'確認用の表示: キー {v["source"].get("no")} の参照元か表示位置が対象外の行なので表示しません')
+            continue
+        views.append({'source': src['row'], 'after': after['row']})
 
     conditions = []
     for cd in profile.get('conditions') or []:
@@ -612,7 +635,7 @@ def build(sheet, profile, target_col=None):
     for c in items:
         c['excluded'] = c['row'] in excluded
     return {
-        'sheet': sheet.name, 'meta': meta, 'items': items, 'conditions': conditions, 'warnings': warnings,
+        'sheet': sheet.name, 'meta': meta, 'items': items, 'conditions': conditions, 'views': views, 'warnings': warnings,
         'recordCols': [col_name(c) for c in record_cols], 'prevCol': col_name(prev_col) if prev_col else None,
         'targetCol': col_name(target_col), 'nextCol': col_name(next_col),
         'presetRows': sorted(preset),
@@ -686,6 +709,10 @@ def report(file_name, profile, wb, candidates, res):
         label = c['label'] + (f' / {c["sub"]}' if c['sub'] else '') + (f' [{c["unit"]}]' if c['unit'] else '')
         rng = c['rangeText'] + (f' ({c["kindText"]})' if c['rangeText'] and c['kindText'] else '')
         p(f'  {c["row"]:>4} | {c["key"]:>4} | {label} | {typ} | {rng or "-"} | {c["prev"] or "-"} | {" ".join(marks)}')
+        for v in res['views']:
+            if v['after'] == c['row'] and not c['excluded']:
+                s = next((x for x in res['items'] if x['row'] == v['source']), None)
+                p(f'       └ 確認用の表示: {v["source"]} 行 {s["label"] if s else ""} (自動計算。入力・書き込み・進み具合には含めない)')
     return '\n'.join(out)
 
 
